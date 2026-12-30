@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import socket from './socket'
+import { seedClock, syncClock } from './clock'
 import Home from './components/Home'
 import CreateRoom from './components/CreateRoom'
 import JoinRoom from './components/JoinRoom'
@@ -38,9 +39,18 @@ export default function App() {
 
   // ── Socket events ────────────────────────────────────────────────
   useEffect(() => {
-    socket.on('room-update', (data) => setRoom(data))
+    socket.on('room-update', (data) => {
+      setRoom(data)
+      // Revancha: el host reinició la sala, los invitados vuelven a ella sin escribir el código otra vez
+      if (data.state === 'waiting' && role === 'guest') {
+        setResults(null)
+        setRaceStart(null)
+        setView('lobby-guest')
+      }
+    })
 
-    socket.on('race-countdown', ({ startTime }) => {
+    socket.on('race-countdown', ({ startTime, serverTime }) => {
+      seedClock(serverTime)
       setRaceStart(startTime)
       setView(role === 'host' ? 'race-host' : 'race-guest')
     })
@@ -73,7 +83,13 @@ export default function App() {
     setResults(null)
   }
 
+  function handleLeave() {
+    socket.emit('leave-room')
+    resetState()
+  }
+
   function handleHostCreate({ text, code }) {
+    syncClock()
     setRole('host')
     setRoomCode(code)
     setRoomText(text)
@@ -81,6 +97,7 @@ export default function App() {
   }
 
   function handleGuestJoin({ text, code }) {
+    syncClock()
     setRole('guest')
     setRoomCode(code)
     setRoomText(text)
@@ -97,7 +114,7 @@ export default function App() {
       setRaceStart(null)
       setView('lobby-host')
     } else {
-      resetState()
+      handleLeave()
     }
   }
 
@@ -140,7 +157,7 @@ export default function App() {
       {(view === 'lobby-host' || view === 'lobby-guest') && (
         <Lobby
           role={role} roomCode={roomCode} roomText={roomText}
-          room={room} onStart={handleStartRace} onBack={resetState}
+          room={room} onStart={handleStartRace} onBack={handleLeave}
         />
       )}
       {(view === 'race-host' || view === 'race-guest') && (

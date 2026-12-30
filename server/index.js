@@ -30,6 +30,17 @@ function generateCode() {
   return code
 }
 
+const COUNTDOWN_MS = 5000
+
+function finishIfAllDone(code, room) {
+  if (room.state !== 'racing' || room.players.size === 0) return
+  const players = [...room.players.values()]
+  if (!players.every(p => p.finished)) return
+  room.state = 'finished'
+  io.to(code).emit('race-finished', { players })
+  io.to(code).emit('room-update', serializeRoom(room))
+}
+
 function serializeRoom(room) {
   return {
     code: room.code,
@@ -43,8 +54,37 @@ io.on('connection', (socket) => {
   let roomCode = null
   let role = null // 'host' | 'guest'
 
+  // ── Reloj compartido: el cliente mide cuánto se desvía su hora de la del servidor
+  socket.on('sync-time', (cb) => {
+    if (typeof cb === 'function') cb(Date.now())
+  })
+
+  // ── Salir de la sala sin cerrar la conexión ───────────────────────────────
+  function leaveRoom() {
+    if (!roomCode) return
+    const code = roomCode
+    const wasHost = role === 'host'
+    roomCode = null
+    role = null
+    socket.leave(code)
+
+    const room = rooms.get(code)
+    if (!room) return
+    if (wasHost) {
+      if (room.countdownTimer) clearTimeout(room.countdownTimer)
+      io.to(code).emit('room-closed', { message: 'El host abandonó la sala.' })
+      rooms.delete(code)
+    } else {
+      room.players.delete(socket.id)
+      io.to(code).emit('room-update', serializeRoom(room))
+      finishIfAllDone(code, room) // que nadie espere a quien ya se fue
+    }
+  }
+  socket.on('leave-room', leaveRoom)
+
   // ── Teacher: create room ──────────────────────────────────────────────────
   socket.on('create-room', ({ text }, cb) => {
+    leaveRoom()
     const code = generateCode()
     rooms.set(code, {
       code,
@@ -68,6 +108,7 @@ io.on('connection', (socket) => {
     if (!room) return cb({ ok: false, error: 'Sala no encontrada. Verifica el código.' })
     if (room.state !== 'waiting') return cb({ ok: false, error: 'La carrera ya comenzó. Espera la próxima.' })
 
+    leaveRoom()
     room.players.set(socket.id, {
       id: socket.id,
       name,
@@ -94,16 +135,18 @@ io.on('connection', (socket) => {
     if (room.players.size === 0) return
 
     room.state = 'countdown'
-    // startTime is 5 seconds from now — gives all clients time to mount before the 3-2-1 overlay
-    room.startTime = Date.now() + 5000
-    io.to(roomCode).emit('race-countdown', { startTime: room.startTime })
+    // startTime va en hora del servidor; cada cliente la convierte con su reloj sincronizado
+    const now = Date.now()
+    room.startTime = now + COUNTDOWN_MS
+    io.to(roomCode).emit('race-countdown', { startTime: room.startTime, serverTime: now })
     io.to(roomCode).emit('room-update', serializeRoom(room))
 
     // Auto-transition to racing state
+    const code = roomCode
     room.countdownTimer = setTimeout(() => {
       room.state = 'racing'
-      io.to(roomCode).emit('room-update', serializeRoom(room))
-    }, 5100)
+      io.to(code).emit('room-update', serializeRoom(room))
+    }, COUNTDOWN_MS)
   })
 
   // ── Student: typing progress update ──────────────────────────────────────
@@ -126,12 +169,7 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('room-update', serializeRoom(room))
 
     // End race when all players finish
-    const allDone = [...room.players.values()].every(p => p.finished)
-    if (allDone) {
-      room.state = 'finished'
-      io.to(roomCode).emit('race-finished', { players: [...room.players.values()] })
-      io.to(roomCode).emit('room-update', serializeRoom(room))
-    }
+    finishIfAllDone(roomCode, room)
   })
 
   // ── Teacher: end race manually ────────────────────────────────────────────
@@ -139,6 +177,7 @@ io.on('connection', (socket) => {
     if (!roomCode) return
     const room = rooms.get(roomCode)
     if (!room || room.host !== socket.id) return
+    if (room.countdownTimer) clearTimeout(room.countdownTimer)
     room.state = 'finished'
     io.to(roomCode).emit('race-finished', { players: [...room.players.values()] })
     io.to(roomCode).emit('room-update', serializeRoom(room))
@@ -163,20 +202,7 @@ io.on('connection', (socket) => {
   })
 
   // ── Disconnect ────────────────────────────────────────────────────────────
-  socket.on('disconnect', () => {
-    if (!roomCode) return
-    const room = rooms.get(roomCode)
-    if (!room) return
-
-    if (role === 'host') {
-      if (room.countdownTimer) clearTimeout(room.countdownTimer)
-      io.to(roomCode).emit('room-closed', { message: 'El host abandonó la sala.' })
-      rooms.delete(roomCode)
-    } else {
-      room.players.delete(socket.id)
-      io.to(roomCode).emit('room-update', serializeRoom(room))
-    }
-  })
+  socket.on('disconnect', leaveRoom)
 })
 
 const PORT = process.env.PORT || 3001

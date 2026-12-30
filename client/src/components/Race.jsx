@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import socket from '../socket'
+import { serverNow } from '../clock'
 import RaceTrack from './RaceTrack'
 import TypingArea from './TypingArea'
 
@@ -20,10 +21,11 @@ export default function Race({ role, room, roomText, raceStart, onEnd }) {
   useEffect(() => {
     if (!raceStart) return
     function tick() {
-      const remaining = Math.ceil((raceStart - Date.now()) / 1000)
-      if (remaining > 0) {
-        setCountdown(remaining)
-        timerRef.current = setTimeout(tick, 200)
+      const msLeft = raceStart - serverNow()
+      if (msLeft > 0) {
+        setCountdown(Math.ceil(msLeft / 1000))
+        // Despierta justo en el próximo cambio de número, no cada 200 ms: así todos salen a la vez
+        timerRef.current = setTimeout(tick, (msLeft % 1000) || 1000)
       } else {
         setCountdown('GO!')
         setRaceActive(true)

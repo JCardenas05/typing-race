@@ -1,4 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { serverNow } from '../clock'
+
+const SEND_EVERY_MS = 150
 
 export default function TypingArea({ text, onProgress, startTime, disabled }) {
   const [typed, setTyped]        = useState('')
@@ -6,12 +9,15 @@ export default function TypingArea({ text, onProgress, startTime, disabled }) {
   const [shake, setShake]        = useState(false)
   const textareaRef              = useRef(null)
   const progressSentAt           = useRef(0)
+  const pendingSend              = useRef(null)
   const lastReported             = useRef({ progress: -1, wpm: 0 })
   const composingRef             = useRef(false)
 
   useEffect(() => {
     if (!disabled) textareaRef.current?.focus()
   }, [disabled])
+
+  useEffect(() => () => clearTimeout(pendingSend.current), [])
 
   const computeStats = useCallback((value) => {
     let correct = 0
@@ -20,7 +26,7 @@ export default function TypingArea({ text, onProgress, startTime, disabled }) {
       else break
     }
     const progress = (correct / text.length) * 100
-    const elapsed  = startTime ? (Date.now() - startTime) / 60000 : 0
+    const elapsed  = startTime ? (serverNow() - startTime) / 60000 : 0
     const wpm      = elapsed > 0.01 ? Math.round((correct / 5) / elapsed) : 0
     return { progress, wpm, correct }
   }, [text, startTime])
@@ -45,10 +51,16 @@ export default function TypingArea({ text, onProgress, startTime, disabled }) {
     }
     setTyped(value)
 
-    const now = Date.now()
-    if (now - progressSentAt.current < 150) return
-    progressSentAt.current = now
+    // Se envía como mucho cada 150 ms, pero el último estado siempre sale: si no,
+    // quien termina rápido se queda en 95 % para el servidor y nunca gana.
+    clearTimeout(pendingSend.current)
+    const wait = SEND_EVERY_MS - (performance.now() - progressSentAt.current)
+    if (wait <= 0 || value === text) report(value)
+    else pendingSend.current = setTimeout(() => report(value), wait)
+  }
 
+  function report(value) {
+    progressSentAt.current = performance.now()
     const { progress, wpm } = computeStats(value)
     if (progress !== lastReported.current.progress || wpm !== lastReported.current.wpm) {
       lastReported.current = { progress, wpm }
