@@ -7,6 +7,7 @@ import JoinRoom from './components/JoinRoom'
 import Lobby from './components/Lobby'
 import Race from './components/Race'
 import Results from './components/Results'
+import Icon from './components/Icon'
 
 export default function App() {
   const [view, setView]           = useState('home')
@@ -17,25 +18,6 @@ export default function App() {
   const [raceStart, setRaceStart] = useState(null)
   const [results, setResults]     = useState(null)
   const [error, setError]         = useState(null)
-
-  // ── Theme ────────────────────────────────────────────────────────
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem('theme') ?? 'dark'
-  )
-
-  useEffect(() => {
-    const root = document.documentElement
-    if (theme === 'dark') {
-      root.classList.add('dark')
-    } else {
-      root.classList.remove('dark')
-    }
-    localStorage.setItem('theme', theme)
-  }, [theme])
-
-  function toggleTheme() {
-    setTheme(t => t === 'dark' ? 'light' : 'dark')
-  }
 
   // ── Socket events ────────────────────────────────────────────────
   useEffect(() => {
@@ -119,29 +101,11 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen">
-
-      {/* Theme toggle */}
-      <button
-        onClick={toggleTheme}
-        title={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
-        className="fixed top-4 right-4 z-50 w-11 h-11 rounded-full flex items-center justify-center text-xl transition-all hover:scale-110 active:scale-95 shadow-lg border"
-        style={{
-          background: theme === 'dark' ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.85)',
-          borderColor: theme === 'dark' ? 'rgba(255,255,255,0.15)' : 'rgba(99,102,241,0.20)',
-          backdropFilter: 'blur(8px)',
-        }}
-      >
-        {theme === 'dark' ? '☀️' : '🌙'}
-      </button>
-
-      {/* Error toast */}
+    <>
       {error && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-red-500 text-white px-6 py-3 rounded-2xl shadow-xl font-semibold flex items-center gap-3">
+        <div className="toast" role="alert">
           <span>{error}</span>
-          <button className="underline text-sm opacity-80 hover:opacity-100" onClick={() => setError(null)}>
-            Cerrar
-          </button>
+          <button onClick={() => setError(null)} aria-label="Cerrar aviso"><Icon name="close" size={18} /></button>
         </div>
       )}
 
@@ -169,6 +133,6 @@ export default function App() {
       {view === 'results' && (
         <Results players={results} role={role} onPlayAgain={handlePlayAgain} />
       )}
-    </div>
+    </>
   )
 }

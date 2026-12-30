@@ -41,7 +41,7 @@ There are no tests configured.
 This is a real-time multiplayer typing race app with a clear client/server split:
 
 - **`server/index.js`** — Express + Socket.io server (ESM). All game logic lives here. Rooms are stored in a `Map` in memory (no database). The server also serves the production React build from `client/dist`.
-- **`client/`** — React + Vite + Tailwind SPA.
+- **`client/`** — React + Vite SPA, plain CSS.
 
 ### Data flow
 
@@ -73,4 +73,14 @@ Teacher disconnecting deletes the room and notifies all clients via `room-closed
 
 ### Character/display constants
 
-`client/src/constants.js` holds the `CHARACTERS` array (emoji avatars with associated colors) and `POSITION_MEDALS`. Add new playable characters there.
+`client/src/constants.js` holds the `CHARACTERS` array: each one is a keycap with a face, drawn in SVG by `draw(color, shade)`. Render them with `<Character id>`. Add new playable characters there. No emojis in the UI: line icons live in `components/Icon.jsx`.
+
+### Design: "Carrera de teclas"
+
+The whole UI is a keyboard on a desk mat, styled in `client/src/index.css` (colors in `:root`). `.case` is the keyboard body, `.key` a key that presses down, and the orange `.key-enter` is reserved for the main action and the finish line. Fonts: Lexend for UI, JetBrains Mono for race text. User-facing copy is Spanish and says "Crear sala" / "Unirme" / "anfitrión", never Host/Guest.
+
+In `RaceTrack`, lanes keep their place when someone overtakes; only the position number changes. From `COMPACT_FROM` players on, lanes shrink so about 30 fit on the host screen. `ENTER_WIDTH` must match the `flex` of `.lane-key-enter`.
+
+### Clock sync
+
+Never compare server times with `Date.now()`: devices' clocks differ and players would start at different moments. Use `serverNow()` from `client/src/clock.js`.
